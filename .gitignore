@@ -12,7 +12,6 @@ __pycache__/
 outputs/
 weights/
 diffusion_finetuning/
-.streamlit/secrets.toml
 
 # Editor / OS
 .vscode/

@@ -2,13 +2,17 @@
 
 This page explains the ideas behind both projects: fine-tuning Stable Diffusion (sections 2 and 3), and building a diffusion model from scratch (section 4). Section 5 covers the app. For setup steps, see the [README](README.md).
 
+The whole path, with the section that explains each part:
+
+![Fine-tuning: photos and captions are compressed and noised, the U-Net with LoRA predicts the noise, and only the LoRA weights change. From scratch: Fashion-MNIST images get one of 1,000 noise levels, and all of the U-Net's weights learn to predict the noise. Drawing: starting from noise made from the seed, the model predicts the noise with and without the prompt, moves toward the prompt and removes part of the noise, step after step, until the image is ready.](assets/diffusion_inside.svg)
+
 ## 🌫️ 1. Diffusion models and Stable Diffusion
 
 ### How a diffusion model works
 
 A diffusion model learns to create images by learning to remove noise.
 
-During training, a clean image is gradually covered with random noise until nothing recognisable is left, like a photo dissolving into TV static. The model's job is to look at a noisy image and work out which part of it is noise. To create a new image, the process runs in reverse: start from pure noise, and remove a little at a time until a picture appears.
+During training, a clean image is gradually covered with random noise until nothing recognizable is left, like a photo dissolving into TV static. The model's job is to look at a noisy image and work out which part of it is noise. To create a new image, the process runs in reverse: start from pure noise, and remove a little at a time until a picture appears.
 
 ### What Stable Diffusion adds
 
@@ -20,21 +24,21 @@ Working directly on full-size images is slow, so Stable Diffusion works on a sma
 | U-Net | Predicts the noise at each step, guided by the prompt | 3.44 GB |
 | VAE | Compresses a 512×512 image to 64×64, and expands it back at the end | 335 MB |
 
-### Credit and sources
+### References
 
-The models and datasets used here are the work of their authors, with thanks for making them available:
+Models, datasets and published methods used in this project:
 
-- **Model:** [Stable Diffusion 1.5](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5) by CompVis, Stability AI and Runway
-- **Captions:** [BLIP](https://huggingface.co/Salesforce/blip-image-captioning-base) by Salesforce
-- **Datasets:** [Oxford 102 Flowers](https://www.robots.ox.ac.uk/~vgg/data/flowers/102/) and [Caltech-UCSD Birds 200](https://www.vision.caltech.edu/datasets/cub_200_2011/)
-- **Training code:** [Diffusers](https://github.com/huggingface/diffusers) by Hugging Face, for project 1
-- **Project 2:** [Fashion-MNIST](https://github.com/zalandoresearch/fashion-mnist) by Zalando Research, [CLIP](https://huggingface.co/openai/clip-vit-base-patch32) by OpenAI, and the published methods DDPM (Ho et al.), DDIM (Song et al.) and classifier-free guidance (Ho and Salimans)
+- **Base model:** [Stable Diffusion 1.5](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5) by CompVis, Stability AI and Runway, fine-tuned with LoRA in project 1 and used for text to image and image to image.
+- **Image to text:** [BLIP](https://huggingface.co/Salesforce/blip-image-captioning-base) by Salesforce, which writes the captions in img2text mode.
+- **Datasets:** [Oxford 102 Flowers](https://www.robots.ox.ac.uk/~vgg/data/flowers/102/) and [Caltech-UCSD Birds 200](https://www.vision.caltech.edu/datasets/cub_200_2011/), the photos used for fine-tuning.
+- **Training code:** [Diffusers](https://github.com/huggingface/diffusers) by Hugging Face, whose `train_text_to_image_lora.py` script trains the LoRA in project 1.
+- **Project 2:** [Fashion-MNIST](https://github.com/zalandoresearch/fashion-mnist) by Zalando Research for the training images, [CLIP](https://huggingface.co/openai/clip-vit-base-patch32) by OpenAI for turning prompts into numbers, and the published methods DDPM (Ho et al.) for training, DDIM (Song et al.) for faster drawing and classifier-free guidance (Ho and Salimans) for following the prompt.
 
 ## 🔧 2. Fine-tuning Stable Diffusion
 
 ### The goal
 
-Fine-tuning adapts a trained model using new examples, so it does not have to learn everything again. Here, the aim is to shift Stable Diffusion's images towards the look of a set of real flower or bird photos.
+Fine-tuning adapts a trained model using new examples, so it does not have to learn everything again. Here, the aim is to shift Stable Diffusion's images toward the look of a set of real flower or bird photos.
 
 Fine-tuning is the usual choice because training a diffusion model from scratch takes millions of images and a large amount of GPU time, as the model must first learn what the visual world looks like. Fine-tuning reuses all of that knowledge, so a small dataset and a few minutes on a free GPU are enough to adjust its style, as this project's 200 images and 400 steps show.
 
@@ -86,7 +90,7 @@ Because the noise strength is random, the model practises on images from nearly 
 
 ### Repeating it
 
-The default run makes 400 steps over 200 images, so each image is seen about twice. Only one image is processed per step, and the learning rate gradually falls to zero, so the changes become smaller towards the end.
+The default run makes 400 steps over 200 images, so each image is seen about twice. Only one image is processed per step, and the learning rate gradually falls to zero, so the changes become smaller toward the end.
 
 ### The settings
 
@@ -103,7 +107,7 @@ Three choices keep the run short: no sample images during training, no intermedi
 
 ### a. Text to image (text2img)
 
-You write a prompt, and the model draws a new image. This mode uses the fine-tuned LoRA.
+A prompt goes in, and the model draws a new image. This mode uses the fine-tuned LoRA.
 
 1. The text encoder turns the prompt into numbers.
 2. A 64×64 block of pure noise is created from the seed.
@@ -116,7 +120,7 @@ The same seed starts from the same noise, which is what makes a fair comparison 
 
 ### b. Image to text (img2text)
 
-You provide an image, and a model describes it in words. This mode does not use Stable Diffusion or the LoRA.
+An image goes in, and a model describes it in words. This mode does not use Stable Diffusion or the LoRA.
 
 A diffusion model turns text into images and does not work in the other direction, so this mode uses BLIP, a separate model trained to describe images. BLIP is used as published and is not fine-tuned in this project.
 
@@ -127,9 +131,9 @@ Its captions are usually accurate but general: for example, "a yellow flower in 
 
 ### c. Image to image (img2img)
 
-You provide an image and a prompt, and the model produces a changed version. This mode uses the fine-tuned LoRA.
+An image and a prompt go in, and the model produces a changed version. This mode uses the fine-tuned LoRA.
 
-It works like text to image, except that it starts from your image and not from pure noise:
+It works like text to image, except that it starts from the given image and not from pure noise:
 
 1. The image is cropped to a 512×512 square, and the VAE compresses it.
 2. Noise is added, and the strength setting decides how much.
@@ -152,7 +156,7 @@ Training runs in Google Colab, which offers a T4 GPU on its free tier. Availabil
 
 1. In [Google Colab](https://colab.research.google.com), choose *File → Upload notebook* and select `diffusion_model_finetuning.ipynb`.
 2. Choose *Runtime → Change runtime type → T4 GPU*.
-3. In the ⚙️ Settings cell, choose `flowers` or `birds`, and change any other settings you want.
+3. In the ⚙️ Settings cell, choose `flowers` or `birds`, and change any other settings as needed.
 4. Choose *Runtime → Run all*.
 5. When asked, allow Google Drive access, using the same Google account as Colab and ticking every permission.
 
@@ -193,6 +197,16 @@ Steps: 100% 400/400 [02:45<00:00, 2.42it/s, lr=0, step_loss=0.00791]
 | `lr=0` | The current learning rate, which reaches zero by design at the last step |
 | `step_loss` | The error on that one step. It jumps around with the random noise, so a single value does not show how good the model is |
 
+**The loss curve.**
+
+![The loss at each of the 400 fine-tuning steps, jumping between 0.0025 and 0.95, with a 25-step average that stays between 0.085 and 0.34 and ends at 0.152.](assets/loss_curve_lora.svg)
+
+A rerun of the notebook on a Kaggle GPU, with the same settings and seed, logged the loss at every step. Its last step matches the run above exactly, at 0.00791.
+
+- 🎲 Each step's loss jumps between 0.0025 and 0.95, because each step adds a random amount of noise to a training photo, and some amounts are much harder to undo than others.
+- 📏 The average of 25 steps stays between 0.085 and 0.34, and ends at 0.152.
+- 🌸 Stable Diffusion already removes noise well, so the loss starts low and stays low: the LoRA keeps that skill while it shifts the style toward the training photos. That change shows in the images below.
+
 ### The result
 
 The training produces a 6.1 MB file, `pytorch_lora_weights.safetensors`. It is copied to `MyDrive/diffusion_finetuning` in Google Drive, with the generated images in an `outputs` folder beside it.
@@ -205,18 +219,18 @@ The effect varies by prompt. The passion flower above moves from a saturated, ar
 
 ### If something goes wrong
 
-| What you see | What it means |
+| What appears | What it means |
 |---|---|
 | `No GPU found` | The T4 is not selected: repeat step 2 and run again |
 | `Google Drive not mounted` | Drive refused the connection. The run continues, but nothing is backed up, so download the weights from Colab's Files panel at `/content/diffusion_finetuning/lora/` before closing |
-| Colab says no GPU is available | The free tier is busy or your usage limit was reached: try again later |
+| Colab says no GPU is available | The free tier is busy or the account's usage limit was reached: try again later |
 | The effect is too subtle | Raise `MAX_TRAIN_STEPS`, for example to 1000 (about 7 minutes of training), or `LORA_RANK`, for example to 16 |
 
 ## 🔬 4. Diffusion from scratch
 
 ### The goal
 
-Project 1 adapts a model that already knows how to draw. This project starts from a model that knows nothing, with random weights, and trains it, so every part of a diffusion model can be seen working. To make that possible in minutes on a free GPU, the images are tiny: Fashion-MNIST, 28×28 greyscale pictures of clothing in 10 categories.
+Project 1 adapts a model that already knows how to draw. This project starts from a model that knows nothing, with random weights, and trains it, so every part of a diffusion model can be seen working. To make that possible in minutes on a free GPU, the images are tiny: Fashion-MNIST, 28×28 grayscale pictures of clothing in 10 categories.
 
 ### What is built here and what is reused
 
@@ -275,7 +289,7 @@ The classifier is not perfect on real images either, and the notebook prints its
 
 The match rate is higher than the classifier's accuracy on real images, most likely because the generated images are clear, typical examples of each category, while the real test set includes harder cases. The weakest prompt was "a collared shirt", at 85%, as shirts look similar to T-shirts, pullovers and coats at this size.
 
-### Recognising prompts it does not know
+### Recognizing prompts it does not know
 
 The notebook compares each prompt's numbers with the average for each category. A prompt is drawn only if it is close enough to one of them, with the threshold set halfway between the weakest new wording and the strongest off-topic prompt.
 
@@ -288,6 +302,18 @@ In the quick check, the weakest new wording, "an elegant evening dress", scored 
 3. Untick `QUICK_CHECK`, and choose *Runtime → Run all* again for the full run.
 
 On a T4, the quick check ran without errors, and the full run took about 12 minutes in total, of which training took 9.5 minutes at about 16 steps per second. The first epoch is slower while the GPU warms up. After every epoch, the training cell prints the speed and the time left. The trained model, `diffusion_from_scratch.pt`, is about 11 MB and is copied to `MyDrive/diffusion_from_scratch` in Google Drive.
+
+**The loss curve.**
+
+![Training loss per epoch for the from-scratch model: 0.1738 after the first epoch, 0.0543 after the second, then a slow decline to 0.0373 after epoch 20.](assets/loss_curve_from_scratch.svg)
+
+The loss is how far the predicted noise is from the real noise, averaged over each epoch. Lower means the model removes noise more accurately.
+
+- 📉 Most of the drop comes early: the loss falls from 0.1738 to 0.0543 in the first two epochs.
+- 🐢 After that it improves slowly, to 0.0373 at epoch 20.
+- 🎲 The loss cannot reach zero: at the lowest noise levels the added noise is very faint, and its exact pattern is hard to tell apart from fine detail in the image.
+
+The fine-tuning curve is in section 3.
 
 ### How this differs from other Fashion-MNIST examples
 
@@ -303,7 +329,7 @@ Inference means using a model that has already been trained. No training happens
    ```
    pip install -r requirements.txt
    ```
-2. Download your trained models from Google Drive, and save them in the repo:
+2. Download the trained models from Google Drive, and save them in the repo:
 
    | From Google Drive | Save as |
    |---|---|
@@ -315,7 +341,7 @@ Inference means using a model that has already been trained. No training happens
    streamlit run app.py
    ```
 
-The weights are not included in this repo, so they come from your own training runs in sections 3 and 4. Without the first file, the app shows a notice and uses the base Stable Diffusion model. Without the second, the from-scratch model cannot be used. The first use downloads about 4 GB for Stable Diffusion, about 1 GB for BLIP and about 600 MB for CLIP.
+The weights are not included in this repo, so they come from the training runs in sections 3 and 4. Without the first file, the app shows a notice and uses the base Stable Diffusion model. Without the second, the from-scratch model cannot be used. The first use downloads about 4 GB for Stable Diffusion, about 1 GB for BLIP and about 600 MB for CLIP.
 
 A GPU is recommended, because image generation is far slower without one:
 
@@ -330,14 +356,30 @@ A GPU is recommended, because image generation is far slower without one:
 
 | Mode | Choose an input | Button | Result |
 |---|---|---|---|
-| Text to image | A sample prompt, or write your own | Generate image | An image to view and download |
-| Image to text | A sample image, or upload your own | Describe image | A caption |
+| Text to image | A sample prompt, or a new one | Generate image | An image to view and download |
+| Image to text | A sample image, or an uploaded one | Describe image | A caption |
 | Image to image | An image, a prompt and a strength | Change image | An image to view and download |
-| From scratch: text to image | A sample prompt, or write your own | Generate images | A grid of 28×28 images, enlarged, to view and download. A prompt outside the 10 categories is reported instead of drawn |
+| From scratch: text to image | A sample prompt, or a new one | Generate images | A grid of 28×28 images, enlarged, to view and download. A prompt outside the 10 categories is reported instead of drawn |
+
+![The app in text-to-image mode: the sidebar settings, the prompt "a close up of a purple passion flower" and the generated passion flower](assets/app_text_to_image.png)
+
+*Text to image with the fine-tuned model, the first sample prompt and the default settings on a laptop CPU: 10 steps, guidance 7.5 and seed 1337. The flower is the model's actual output, an AI-generated image.*
+
+![The app in image-to-text mode: the passion flower sample and its caption](assets/app_image_to_text.png)
+
+*Image to text: BLIP describes the passion flower sample from `test/images/` as "a purple flower with green leaves in the background".*
+
+![The app in image-to-image mode: the passion flower sample, the prompt "a watercolor painting of a flower", strength 0.6 and the changed flower](assets/app_image_to_image.png)
+
+*Image to image with the passion flower sample, the prompt "a watercolor painting of a flower", strength 0.6 and the default settings on a laptop CPU: 10 steps, guidance 7.5 and seed 1337. The result keeps the flower's shape and colors and gives it a softer, painted look. It is the model's actual output, an AI-generated image.*
+
+![The app with the from-scratch model: the prompt "a short-sleeved t-shirt", the closest category and eight generated T-shirts](assets/app_from_scratch.png)
+
+*The from-scratch model with the first sample prompt, "a short-sleeved t-shirt", and the default settings: 50 steps, guidance 3.0 and seed 1337. The prompt matches the T-shirt/top category with a similarity of 0.915, and all eight images are T-shirts.*
 
 ### Sample inputs
 
-The `test` folder holds samples, so you can try the app straight away. They appear in the app's lists, next to the options to write your own text or upload your own image.
+The `test` folder holds samples, so the app can be tried straight away. They appear in the app's lists, next to the options to write new text or upload an image.
 
 | Path | Contents |
 |---|---|
@@ -368,11 +410,13 @@ For the from-scratch model:
 | Seed | 1337 | The starting noise |
 | Number of images | 8 | How many images to draw for the prompt |
 
+🎲 **About the seed.** Every image starts as random noise, and the seed is the number that picks that noise. The same prompt, settings and seed give the same image again, so changing one setting at a time shows exactly what that setting does. A new seed gives a new image for the same prompt. Image to image uses the seed too, for the noise it adds to the starting image. Image to text has no seed, as it writes the same caption for the same image every time.
+
 The sidebar also shows the device in use, and whether each model's weights were found.
 
 ### If something goes wrong
 
-| What you see | What to do |
+| What appears | What to do |
 |---|---|
 | "Fine-tuned weights not found" | Check the file is saved as `weights/pytorch_lora_weights.safetensors` |
 | "From-scratch weights not found" | Check the file is saved as `weights/diffusion_from_scratch.pt` |
@@ -381,6 +425,6 @@ The sidebar also shows the device in use, and whether each model's weights were 
 
 ### Responsible use
 
-The app is set up for use on your own computer: `.streamlit/config.toml` makes it reachable only from that computer, and it has no login. It limits uploads to 10 MB. Stable Diffusion, the LoRA and BLIP are loaded only from the safetensors format, which cannot run code when loaded. CLIP is published only in PyTorch's older format, and the from-scratch model is saved in it, so both are loaded in PyTorch's weights-only mode, which refuses anything except numbers and plain values.
+The app is set up for local use: `.streamlit/config.toml` makes it reachable only from the computer it runs on. It limits uploads to 10 MB. Stable Diffusion, the LoRA and BLIP are loaded only from the safetensors format, which cannot run code when loaded. CLIP is published only in PyTorch's older format, and the from-scratch model is saved in it, so both are loaded in PyTorch's weights-only mode, which refuses anything except numbers and plain values.
 
-The notebook and app load Stable Diffusion without its optional safety checker, which is intended for private use. Add a login and suitable content filtering before hosting the app for other people. Use of the model must follow the restrictions in its [CreativeML OpenRAIL-M licence](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5), and it is good practice to label generated images as AI-generated when you share them.
+The notebook and app load Stable Diffusion without its optional safety checker, which is intended for private use. Add a login and suitable content filtering before hosting the app for other people. Use of the model must follow the restrictions in its [CreativeML OpenRAIL-M license](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5), and it is good practice to label generated images as AI-generated when sharing them.

@@ -1,5 +1,6 @@
 """Streamlit app for both models: fine-tuned Stable Diffusion (text to image, image to text, image to image)
 and the model trained from scratch on Fashion-MNIST (text to image)."""
+import hashlib
 import io
 import math
 import os
@@ -12,7 +13,11 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 ROOT = Path(__file__).parent
 TEST_DIR = ROOT / "test"
-BASE_MODEL = os.environ.get("BASE_MODEL", "stable-diffusion-v1-5/stable-diffusion-v1-5")
+DEFAULT_BASE_MODEL = "stable-diffusion-v1-5/stable-diffusion-v1-5"
+BASE_MODEL = os.environ.get("BASE_MODEL", DEFAULT_BASE_MODEL)
+# A fixed version of the default model's files, so the app keeps drawing what the README shows. Another model given
+# through BASE_MODEL uses its latest files.
+BASE_REVISION = "451f4fe16113bff5a5d2269ed5ad43b0592e9a14" if BASE_MODEL == DEFAULT_BASE_MODEL else None
 CAPTION_MODEL = os.environ.get("CAPTION_MODEL", "Salesforce/blip-image-captioning-base")
 LORA_FILE = Path(os.environ.get("LORA_FILE", ROOT / "weights" / "pytorch_lora_weights.safetensors"))
 SCRATCH_FILE = Path(os.environ.get("SCRATCH_FILE", ROOT / "weights" / "diffusion_from_scratch.pt"))
@@ -32,7 +37,8 @@ def load_diffusion(lora_file):
     from diffusers import DPMSolverMultistepScheduler, StableDiffusionImg2ImgPipeline, StableDiffusionPipeline
 
     pipe = StableDiffusionPipeline.from_pretrained(
-        BASE_MODEL, safety_checker=None, requires_safety_checker=False, dtype=DTYPE, use_safetensors=True,
+        BASE_MODEL, revision=BASE_REVISION, safety_checker=None, requires_safety_checker=False, dtype=DTYPE,
+        use_safetensors=True,
     ).to(DEVICE)
     # Gives cleaner images than the default scheduler at low step counts, which matters most on a CPU.
     pipe.scheduler = DPMSolverMultistepScheduler.from_config(
@@ -88,6 +94,27 @@ def choose_text(label, sample_file, key):
     return choice
 
 
+# A small file can hold a huge picture. With this limit, a picture over 50 million pixels (twice the limit) is refused
+# instead of filling the memory.
+Image.MAX_IMAGE_PIXELS = 25_000_000
+
+
+@st.cache_data(show_spinner=False, max_entries=16)
+def open_image(data):
+    # Keyed on the file's bytes, so an image is decoded once, not again whenever a slider moves.
+    image = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
+    if image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info:
+        rgba = image.convert("RGBA")                  # transparent parts become white, as they look on a page
+        image = Image.alpha_composite(Image.new("RGBA", rgba.size, (255, 255, 255, 255)), rgba)
+    image = image.convert("RGB")
+    image.thumbnail((1024, 1024))                     # the models work at 512 x 512 or less anyway
+    return image
+
+
+def image_id(image):
+    return hashlib.sha1(image.tobytes()).hexdigest()
+
+
 def choose_image(key):
     # A sample from the test folder, or the user's own upload. Returns None until an image is available.
     samples = {path.stem.replace("_", " ").capitalize(): path for path in sorted((TEST_DIR / "images").glob("*.png"))}
@@ -99,7 +126,7 @@ def choose_image(key):
         if source is None:
             return None
     try:
-        image = ImageOps.exif_transpose(Image.open(source)).convert("RGB")
+        image = open_image(source.read_bytes() if isinstance(source, Path) else source.getvalue())
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError):
         st.error("That file could not be read as an image: it may be damaged or too large.")
         return None
@@ -151,8 +178,22 @@ def model_variants(has_lora, compare):
     return [("Fine-tuned", True), ("Base model", False)] if compare else [("Fine-tuned", True)]
 
 
-def draw_images(mode, make_image, variants):
-    # Draws each variant with a progress bar, because an image can take minutes on a CPU.
+class waiting_turn:
+    # The shared lock, with a message when another tab is drawing, so a second tab does not seem stuck.
+    def __enter__(self):
+        self.lock = generation_lock()
+        if not self.lock.acquire(blocking=False):
+            note = st.info("Waiting for another image to finish...")
+            self.lock.acquire()
+            note.empty()
+
+    def __exit__(self, *error):
+        self.lock.release()
+
+
+def draw_images(mode, request, make_image, variants):
+    # Draws each variant with a progress bar, because an image can take minutes on a CPU. The result is stored with
+    # the settings that made it, so it is shown only while those settings stay the same.
     results = []
     for label, use_lora in variants:
         bar = st.progress(0.0, text=f"{label}: starting...")
@@ -161,10 +202,10 @@ def draw_images(mode, make_image, variants):
             bar.progress((step + 1) / pipe.num_timesteps, text=f"{label}: step {step + 1} of {pipe.num_timesteps}")
             return callback_kwargs
 
-        with generation_lock():
+        with waiting_turn():
             results.append((label, to_png(make_image(use_lora, on_step))))
         bar.empty()
-    st.session_state[f"results_{mode}"] = results
+    st.session_state[f"results_{mode}"] = (request, results)
 
 
 def scratch_grid(images, columns=4, cell=112, gap=4):
@@ -178,8 +219,10 @@ def scratch_grid(images, columns=4, cell=112, gap=4):
     return grid
 
 
-def show_images(mode):
-    results = st.session_state.get(f"results_{mode}", [])
+def show_images(mode, request):
+    stored, results = st.session_state.get(f"results_{mode}", (None, []))
+    if stored != request:                             # the settings changed since these images were drawn
+        return
     for column, (label, png) in zip(st.columns(len(results)) if results else [], results):
         column.image(png, caption=label, width="stretch")
         column.download_button(f"Download: {label}", png, file_name=f"{label.lower().replace(' ', '_')}.png",
@@ -203,12 +246,13 @@ def from_scratch_page():
         st.caption(f"Device: {torch.cuda.get_device_name(0) if HAS_GPU else 'CPU'}")
         st.caption(f"From-scratch weights: {'loaded' if has_scratch else 'not found'}")
 
-    st.caption("This model was trained from random weights on 28×28 greyscale clothing images, so it can only draw "
+    st.caption("This model was trained from random weights on 28×28 grayscale clothing images, so it can only draw "
                "the 10 Fashion-MNIST categories, such as a jacket, a sneaker or a bag.")
     if not has_scratch:
         st.warning(f"From-scratch weights not found at `{weights_path_text(SCRATCH_FILE)}`. "
                    "See the README for how to add them.")
     prompt = choose_text("Prompt: choose a sample or write your own", TEST_DIR / "from_scratch_prompts.txt", "scratch")
+    request = (prompt, steps, guidance, seed, count)
     if st.button("Generate images", type="primary", disabled=not prompt or not has_scratch):
         model = load_scratch_model(str(SCRATCH_FILE))
         category, score, known = model.closest_category(prompt)
@@ -219,14 +263,15 @@ def from_scratch_page():
             def on_step(i, total):
                 bar.progress((i + 1) / total, text=f"Step {i + 1} of {total}")
 
-            with generation_lock():
+            with waiting_turn():
                 images = model.generate(prompt, count, guidance, steps, seed, on_step)
             bar.empty()
             png = to_png(scratch_grid(images))
-        st.session_state["scratch_result"] = (prompt, category, score, png)
+        st.session_state["scratch_result"] = (request, (prompt, category, score, png))
 
-    if "scratch_result" in st.session_state:
-        prompt, category, score, png = st.session_state["scratch_result"]
+    stored, result = st.session_state.get("scratch_result", (None, None))
+    if stored == request:                             # shown only while the prompt and settings stay the same
+        prompt, category, score, png = result
         if png is None:
             st.warning(f"“{prompt}” is not one of the 10 categories this model knows (closest: {category}, "
                        f"similarity {score:.3f}), so nothing was drawn.")
@@ -274,27 +319,33 @@ st.divider()
 
 if mode == TEXT_TO_IMAGE:
     prompt = choose_text("Prompt: choose a sample or write your own", TEST_DIR / "text2img_prompts.txt", "text2img")
+    request = (prompt, steps, guidance, seed, compare)
     if st.button("Generate image", type="primary", disabled=not prompt):
-        draw_images(mode, lambda use_lora, on_step: text2img(prompt, use_lora, has_lora, steps, guidance, seed, on_step),
+        draw_images(mode, request,
+                    lambda use_lora, on_step: text2img(prompt, use_lora, has_lora, steps, guidance, seed, on_step),
                     model_variants(has_lora, compare))
-    show_images(mode)
+    show_images(mode, request)
 
 elif mode == IMAGE_TO_TEXT:
     st.caption("Captions come from BLIP, a separate model that is not fine-tuned here.")
     image = choose_image("img2text")
+    request = image_id(image) if image is not None else None
     if st.button("Describe image", type="primary", disabled=image is None):
         with st.spinner("Describing..."):
-            st.session_state["caption"] = img2text(image)
-    if "caption" in st.session_state:
+            st.session_state["caption"] = (request, img2text(image))
+    stored, caption = st.session_state.get("caption", (None, None))
+    if stored is not None and stored == request:      # a caption is shown only under the image it describes
         st.subheader("Caption")
-        st.write(st.session_state["caption"])
+        st.write(caption)
 
 else:
     image = choose_image("img2img")
     prompt = choose_text("Prompt: choose a sample or write your own", TEST_DIR / "img2img_prompts.txt", "img2img")
     strength = st.slider("Strength: low stays close to the input, high follows the prompt", 0.1, 1.0, 0.6, step=0.05)
+    request = (image_id(image) if image is not None else None, prompt, strength, steps, guidance, seed, compare)
     if st.button("Change image", type="primary", disabled=image is None or not prompt):
-        draw_images(mode, lambda use_lora, on_step: img2img(image, prompt, strength, use_lora, has_lora, steps, guidance,
-                                                            seed, on_step),
+        draw_images(mode, request,
+                    lambda use_lora, on_step: img2img(image, prompt, strength, use_lora, has_lora, steps, guidance,
+                                                      seed, on_step),
                     model_variants(has_lora, compare))
-    show_images(mode)
+    show_images(mode, request)

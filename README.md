@@ -7,6 +7,10 @@ Two projects with diffusion models: one fine-tunes Stable Diffusion for text to 
 | 🌸 **Fine-tuned Stable Diffusion** | Fine-tunes Stable Diffusion 1.5 on flower or bird photos with LoRA, for text2img, img2img and img2text | `diffusion_model_finetuning.ipynb` |
 | 🔬 **Diffusion from scratch** | Trains a text-to-image diffusion model from random weights on Fashion-MNIST clothing images | `diffusion_from_scratch/` |
 
+How the app uses the models:
+
+![Fine-tuned Stable Diffusion: CLIP turns the prompt into numbers, the U-Net with LoRA removes noise step by step, and the VAE turns the result into a 512×512 image; image to text uses BLIP. From scratch: CLIP turns the prompt into numbers, the app checks that it is close to one of the 10 clothing categories, and the U-Net trained here draws 28×28 images.](assets/diffusion_flow.svg)
+
 For how both work, explained step by step, see [DETAILS.md](DETAILS.md).
 
 ## 📁 Files
@@ -18,9 +22,9 @@ For how both work, explained step by step, see [DETAILS.md](DETAILS.md).
 | 📖&nbsp;`DETAILS.md` | How diffusion models, both projects and the app work |
 | 🖥️&nbsp;`app.py` | A Streamlit app for both projects |
 | 📦&nbsp;`requirements.txt` | The libraries the app needs |
-| 🔒&nbsp;`.streamlit/config.toml` | Keeps the app reachable only from your own computer |
+| 🔒&nbsp;`.streamlit/config.toml` | Keeps the app reachable only from the computer it runs on |
 | 🧪&nbsp;`test/` | Sample prompts and AI-generated sample images for the app |
-| 🖼️&nbsp;`assets/` | The AI-generated sample results shown below |
+| 🖼️&nbsp;`assets/` | The AI-generated sample results shown below, two diagrams of how the models work, the two loss curves and four app screenshots |
 
 Datasets and models are downloaded at run time. Trained weights are saved to Google Drive, not to this repository.
 
@@ -64,18 +68,18 @@ Three choices keep training short: no validation images during training, no inte
 
 ### Notes
 
-- Stable Diffusion already knows flowers and birds well, so the LoRA shifts images towards the look of the training photos rather than creating a completely different picture. The text2img cell shows the base and fine-tuned models side by side, from the same random seed, so the difference is easy to compare.
+- Stable Diffusion already knows flowers and birds well, so the LoRA shifts images toward the look of the training photos rather than creating a completely different picture. The text2img cell shows the base and fine-tuned models side by side, from the same random seed, so the difference is easy to compare.
 - A stronger effect takes more training: raise `MAX_TRAIN_STEPS` or `LORA_RANK` in Settings.
 - The Diffusers library and its training script are pinned to the same version (0.42.1), because the script refuses to run against a different one.
 
 ## 🔬 Project 2: Diffusion from scratch
 
-Builds a text-to-image diffusion model and trains it from random weights on Fashion-MNIST: 70,000 greyscale clothing images of 28×28 pixels, in 10 categories. No pre-trained image model is used: the noise schedule, the U-Net, the training loop and the sampler are written in PyTorch in the notebook. Prompts are turned into numbers by CLIP, a pre-trained text encoder that stays frozen.
+Builds a text-to-image diffusion model and trains it from random weights on Fashion-MNIST: 70,000 grayscale clothing images of 28×28 pixels, in 10 categories. No pre-trained image model is used: the noise schedule, the U-Net, the training loop and the sampler are written in PyTorch in the notebook. Prompts are turned into numbers by CLIP, a pre-trained text encoder that stays frozen.
 
 | What it can do | What it cannot do |
 |---|---|
 | Draw the 10 categories, such as a jacket, a sneaker or a bag | Draw anything outside those categories, such as a cat |
-| Accept different wordings, such as "a sneaker" or "a white running shoe" | Follow details such as colour, patterns or several objects |
+| Accept different wordings, such as "a sneaker" or "a white running shoe" | Follow details such as color, patterns or several objects |
 | Decline prompts clearly outside its categories, such as "a cat" | Judge prompts near the threshold reliably, as the check is approximate |
 
 ### Train the model
@@ -112,7 +116,7 @@ The gap between 98% and 11% shows that the text prompt controls what is drawn. T
 - How often the images match their prompt, measured by a separate classifier, compared with guidance 0, where the prompt is ignored
 - One image forming from noise, step by step
 - The same prompt at four guidance scales
-- A cell for your own prompts, which reports prompts outside the 10 categories instead of drawing them
+- A cell for new prompts, which reports prompts outside the 10 categories instead of drawing them
 
 ## 🖥️ Run the app
 
@@ -123,7 +127,7 @@ The app has a choice of model in its sidebar:
 | Fine-tuned Stable Diffusion | Text to image, image to text and image to image |
 | From scratch (Fashion-MNIST) | Text to image |
 
-Each mode can use the samples in `test/` or your own text and images, and generated images can be downloaded. The app needs Python 3.11 and about 9 GB of free disk space.
+Each mode can use the samples in `test/` or new text and images, and generated images can be downloaded. The app needs Python 3.11 and about 9 GB of free disk space.
 
 ### 1. Get the code and create a virtual environment
 
@@ -152,9 +156,9 @@ Then install the libraries:
 pip install -r requirements.txt
 ```
 
-### 3. Add your trained models
+### 3. Add the trained models
 
-Download the files your training runs saved to Google Drive, and put them in the repo's `weights/` folder:
+Download the files the training runs saved to Google Drive, and put them in the repo's `weights/` folder:
 
 | Model | Download from Google Drive | Save in the repo as |
 |---|---|---|
@@ -179,7 +183,7 @@ To stop the app, press `Ctrl+C` in the terminal. To start it again later, activa
 |---|---|
 | Model | Which project's model to use |
 | Inference steps or sampling steps | How many times noise is removed: more can add detail, but takes longer |
-| Guidance scale | How closely the image follows your prompt |
+| Guidance scale | How closely the image follows the prompt |
 | Seed | The starting noise: the same seed repeats an image, and a new one gives a new image |
 | Also draw with the base model | Adds an image without fine-tuning, for comparison, and doubles the time (Stable Diffusion only) |
 | Strength (image to image only) | How much the image can change: low stays close to the original, high follows the prompt |
@@ -209,7 +213,7 @@ For the settings and for troubleshooting, see [DETAILS.md](DETAILS.md).
 | `test/img2img_prompts.txt` | Sample prompts for image to image |
 | `test/from_scratch_prompts.txt` | Sample prompts for the from-scratch model, including one outside its categories |
 
-> 🤖 AI-GENERATED: The images in `test/images/` and `assets/passion_flower_base_vs_finetuned.png` were created with Stable Diffusion 1.5 and the LoRA fine-tuned in this project, and `assets/from_scratch_jacket_shoe_bag.png` with the model trained from scratch. They do not show real plants, animals, places or products.
+> 🤖 AI-GENERATED: The images in `test/images/` and `assets/passion_flower_base_vs_finetuned.png` were created with Stable Diffusion 1.5 and the LoRA fine-tuned in this project, and `assets/from_scratch_jacket_shoe_bag.png` with the model trained from scratch. The app screenshots `assets/app_*.png` show the same kinds of AI-generated images. They do not show real plants, animals, places or products.
 
 ## 📚 Datasets
 
