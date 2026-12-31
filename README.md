@@ -1,30 +1,19 @@
 # 🎨 Diffusion Models: Image Generation and Captioning
 
-Two projects with diffusion models: one fine-tunes Stable Diffusion for text to image and image to image, with image to text from a separate caption model, and one builds and trains a text-to-image model from scratch on Fashion-MNIST. Both run in Google Colab on a free T4 GPU, and both can be used in one Streamlit app.
+Two parts with diffusion models: one fine-tunes Stable Diffusion for text to image and image to image, with image to text from a separate caption model, and one builds and trains a text-to-image model from scratch on Fashion-MNIST. Both run in Google Colab on a free T4 GPU, and both can be used in one Streamlit app.
 
-| Project | What it does | Where |
+| Part | What it does | Where |
 |---|---|---|
 | 🌸 **Fine-tuned Stable Diffusion** | Fine-tunes Stable Diffusion 1.5 on flower or bird photos with LoRA, for text2img, img2img and img2text | `diffusion_model_finetuning.ipynb` |
 | 🔬 **Diffusion from scratch** | Trains a text-to-image diffusion model from random weights on Fashion-MNIST clothing images | `diffusion_from_scratch/` |
 
+How the app uses the models:
+
+![Fine-tuned Stable Diffusion: CLIP turns the prompt into numbers, the U-Net with LoRA removes noise step by step, and the VAE turns the result into a 512×512 image; image to text uses BLIP. From scratch: CLIP turns the prompt into numbers, the app checks that it is close to one of the 10 clothing categories, and the U-Net trained here draws 28×28 images.](images/diffusion_flow.svg)
+
 For how both work, explained step by step, see [DETAILS.md](DETAILS.md).
 
-## 📁 Files
-
-| File | What it is |
-|---|---|
-| 📓&nbsp;`diffusion_model_finetuning.ipynb` | Project 1's Colab notebook: data, training, and all three modes, with the outputs of a T4 run |
-| 🔬&nbsp;`diffusion_from_scratch/` | Project 2: its Colab notebook, and the same model code as a module for the app |
-| 📖&nbsp;`DETAILS.md` | How diffusion models, both projects and the app work |
-| 🖥️&nbsp;`app.py` | A Streamlit app for both projects |
-| 📦&nbsp;`requirements.txt` | The libraries the app needs |
-| 🔒&nbsp;`.streamlit/config.toml` | Keeps the app reachable only from your own computer |
-| 🧪&nbsp;`test/` | Sample prompts and AI-generated sample images for the app |
-| 🖼️&nbsp;`assets/` | The AI-generated sample results shown below |
-
-Datasets and models are downloaded at run time. Trained weights are saved to Google Drive, not to this repository.
-
-## 🌸 Project 1: Fine-tuned Stable Diffusion
+## 🌸 Part 1: Fine-tuned Stable Diffusion
 
 Fine-tunes Stable Diffusion 1.5 on 200 flower or bird photos (the default) using LoRA in Google Colab, then uses the result to create images from text, change existing images, and describe images in words.
 
@@ -35,6 +24,18 @@ Fine-tunes Stable Diffusion 1.5 on 200 flower or bird photos (the default) using
 | 💬 **img2text** | image → caption | BLIP, a separate caption model |
 
 > 🌱 NOTE: A diffusion model turns text into images, not the other way round, so img2text uses BLIP. BLIP is not fine-tuned here and the LoRA does not affect it.
+
+### Sample result
+
+![The same prompt and seed from the base model and the fine-tuned model: the fine-tuned passion flower looks more like a garden photo](images/passion_flower_base_vs_finetuned.png)
+
+From a T4 run with the default settings on the flowers dataset, using the same prompt and random seed. This is the clearest of the three text2img comparisons in that run: the rose and sunflower changed less.
+
+### How the fine-tuning works
+
+A LoRA trains a small set of extra weights (a few MB) on top of the unchanged 4 GB base model. Each training step takes one image and its caption, adds random noise, and asks the model to predict that noise. Only the LoRA weights are updated.
+
+Three choices keep training short: no validation images during training, no intermediate checkpoints, and training images read from the local disk instead of Google Drive.
 
 ### Train the model
 
@@ -50,33 +51,29 @@ With the default settings (200 images, 400 steps), the whole notebook takes abou
 
 The trained model is one 6 MB file, `pytorch_lora_weights.safetensors`, saved to `MyDrive/diffusion_finetuning` in Google Drive. If Drive could not connect, the notebook still finishes: download the file from Colab's Files panel, at `/content/diffusion_finetuning/lora/`, before closing the tab.
 
-### Sample result
-
-![The same prompt and seed from the base model and the fine-tuned model: the fine-tuned passion flower looks more like a garden photo](assets/passion_flower_base_vs_finetuned.png)
-
-From a T4 run with the default settings on the flowers dataset, using the same prompt and random seed. This is the clearest of the three text2img comparisons in that run: the rose and sunflower changed less.
-
-### How the fine-tuning works
-
-A LoRA trains a small set of extra weights (a few MB) on top of the unchanged 4 GB base model. Each training step takes one image and its caption, adds random noise, and asks the model to predict that noise. Only the LoRA weights are updated.
-
-Three choices keep training short: no validation images during training, no intermediate checkpoints, and training images read from the local disk instead of Google Drive.
-
 ### Notes
 
-- Stable Diffusion already knows flowers and birds well, so the LoRA shifts images towards the look of the training photos rather than creating a completely different picture. The text2img cell shows the base and fine-tuned models side by side, from the same random seed, so the difference is easy to compare.
+- Stable Diffusion already knows flowers and birds well, so the LoRA shifts images toward the look of the training photos rather than creating a completely different picture. The text2img cell shows the base and fine-tuned models side by side, from the same random seed, so the difference is easy to compare.
 - A stronger effect takes more training: raise `MAX_TRAIN_STEPS` or `LORA_RANK` in Settings.
 - The Diffusers library and its training script are pinned to the same version (0.42.1), because the script refuses to run against a different one.
 
-## 🔬 Project 2: Diffusion from scratch
+## 🔬 Part 2: Diffusion from scratch
 
-Builds a text-to-image diffusion model and trains it from random weights on Fashion-MNIST: 70,000 greyscale clothing images of 28×28 pixels, in 10 categories. No pre-trained image model is used: the noise schedule, the U-Net, the training loop and the sampler are written in PyTorch in the notebook. Prompts are turned into numbers by CLIP, a pre-trained text encoder that stays frozen.
+Builds a text-to-image diffusion model and trains it from random weights on Fashion-MNIST: 70,000 grayscale clothing images of 28×28 pixels, in 10 categories. No pre-trained image model is used: the noise schedule, the U-Net, the training loop and the sampler are written in PyTorch in the notebook. Prompts are turned into numbers by CLIP, a pre-trained text encoder that stays frozen. Each training image comes with a written prompt picked at random from 150, not a category number, so the model learns what the words mean and follows new wordings of its 10 categories.
 
 | What it can do | What it cannot do |
 |---|---|
 | Draw the 10 categories, such as a jacket, a sneaker or a bag | Draw anything outside those categories, such as a cat |
-| Accept different wordings, such as "a sneaker" or "a white running shoe" | Follow details such as colour, patterns or several objects |
+| Accept different wordings, such as "a sneaker" or "a white running shoe" | Follow details such as color, patterns or several objects |
 | Decline prompts clearly outside its categories, such as "a cat" | Judge prompts near the threshold reliably, as the check is approximate |
+
+### Results
+
+![Eight images each for the prompts a thick jacket, a stylish shoe and a nice bag, drawn by the model trained from scratch](images/from_scratch_jacket_shoe_bag.png)
+
+*AI-generated images from the model trained from scratch, for three prompts worded differently from any used in training.*
+
+The model draws what the prompt asks for, even when the prompt is worded in a way it never saw in training. A separate classifier, trained to recognize the 10 categories, judged almost every generated image to match its prompt. With the prompt switched off, the matches fell to the level of guessing, which shows that the text, not chance, decides what is drawn. [DETAILS.md](DETAILS.md#checking-that-the-text-works) has the measured numbers.
 
 ### Train the model
 
@@ -90,29 +87,22 @@ In a full run on a T4, the whole notebook took about 12 minutes, of which traini
 
 The trained model is one file of about 11 MB, `diffusion_from_scratch.pt`, saved to `MyDrive/diffusion_from_scratch` in Google Drive.
 
-### Results
-
-From one full run on a T4, with the default settings. Every test prompt used wording that never appeared in training.
-
-| Measure | Result |
-|---|---|
-| Images that a separate classifier judged to match their prompt, with guidance 3.0 | 98% on average, from 85% to 100% per prompt |
-| The same with guidance 0, where the prompt is ignored | 11%, close to the 10% expected by chance |
-| The classifier's accuracy on real test images, for comparison | 88.8% |
-
-![Eight images each for the prompts a thick jacket, a stylish shoe and a nice bag, drawn by the model trained from scratch](assets/from_scratch_jacket_shoe_bag.png)
-
-*AI-generated images from the model trained from scratch, for three prompts worded differently from any used in training.*
-
-The gap between 98% and 11% shows that the text prompt controls what is drawn. The match rate is higher than the classifier's accuracy on real images, most likely because the generated images are clear, typical examples of each category, while the real test set includes harder cases. The weakest prompt was "a collared shirt", at 85%: shirts look similar to T-shirts, pullovers and coats at 28×28.
-
 ### What the notebook shows
 
 - A grid of images for prompts worded differently from any used in training
 - How often the images match their prompt, measured by a separate classifier, compared with guidance 0, where the prompt is ignored
 - One image forming from noise, step by step
 - The same prompt at four guidance scales
-- A cell for your own prompts, which reports prompts outside the 10 categories instead of drawing them
+- A cell for new prompts, which reports prompts outside the 10 categories instead of drawing them
+
+## 🪜 Which part to choose
+
+| Part | Folder | Best for |
+|---|---|---|
+| 🌸 Part 1: Fine-tuned Stable Diffusion | the root folder | Detailed 512×512 flower or bird images from a prompt, changing images with a prompt, and describing images in words |
+| 🔬 Part 2: Diffusion from scratch | `diffusion_from_scratch/` | Seeing how a diffusion model learns to draw, step by step, with a small model trained from random weights |
+
+The files in the root folder are Part 1, and Part 2 has its own folder.
 
 ## 🖥️ Run the app
 
@@ -123,7 +113,7 @@ The app has a choice of model in its sidebar:
 | Fine-tuned Stable Diffusion | Text to image, image to text and image to image |
 | From scratch (Fashion-MNIST) | Text to image |
 
-Each mode can use the samples in `test/` or your own text and images, and generated images can be downloaded. The app needs Python 3.11 and about 9 GB of free disk space.
+Each mode can use the sample prompts and images in `samples/` or new text and images, and generated images can be downloaded. The app needs Python 3.11 and about 9 GB of free disk space.
 
 ### 1. Get the code and create a virtual environment
 
@@ -152,9 +142,9 @@ Then install the libraries:
 pip install -r requirements.txt
 ```
 
-### 3. Add your trained models
+### 3. Add the trained models
 
-Download the files your training runs saved to Google Drive, and put them in the repo's `weights/` folder:
+Download the files the training runs saved to Google Drive, and put them in the repo's `weights/` folder:
 
 | Model | Download from Google Drive | Save in the repo as |
 |---|---|---|
@@ -177,9 +167,9 @@ To stop the app, press `Ctrl+C` in the terminal. To start it again later, activa
 
 | Setting | What it does |
 |---|---|
-| Model | Which project's model to use |
+| Model | Which part's model to use |
 | Inference steps or sampling steps | How many times noise is removed: more can add detail, but takes longer |
-| Guidance scale | How closely the image follows your prompt |
+| Guidance scale | How closely the image follows the prompt |
 | Seed | The starting noise: the same seed repeats an image, and a new one gives a new image |
 | Also draw with the base model | Adds an image without fine-tuning, for comparison, and doubles the time (Stable Diffusion only) |
 | Strength (image to image only) | How much the image can change: low stays close to the original, high follows the prompt |
@@ -196,7 +186,7 @@ To stop the app, press `Ctrl+C` in the terminal. To start it again later, activa
 | One caption | Not measured | About 5 seconds |
 | Eight from-scratch images at 50 steps | Under a second, after about 35 seconds to load the model and CLIP the first time | About 4 seconds, after about 40 seconds to load them the first time |
 
-The Stable Diffusion T4 figure comes from the notebook, because that part of the app has so far been run on a CPU only. The from-scratch T4 figure comes from running the app's code in Colab. To use an NVIDIA GPU on Windows, first install a CUDA build of PyTorch 2.15.0 by following [pytorch.org](https://pytorch.org/get-started/locally/).
+The Stable Diffusion T4 figure comes from the notebook, and the CPU figures from the app. The from-scratch T4 figure comes from running the app's code in Colab. To use an NVIDIA GPU on Windows, first install a CUDA build of PyTorch 2.15.0 by following [pytorch.org](https://pytorch.org/get-started/locally/).
 
 For the settings and for troubleshooting, see [DETAILS.md](DETAILS.md).
 
@@ -204,30 +194,48 @@ For the settings and for troubleshooting, see [DETAILS.md](DETAILS.md).
 
 | Path | What it is |
 |---|---|
-| `test/images/` | Six AI-generated images, not photographs |
-| `test/text2img_prompts.txt` | Sample prompts for Stable Diffusion text to image |
-| `test/img2img_prompts.txt` | Sample prompts for image to image |
-| `test/from_scratch_prompts.txt` | Sample prompts for the from-scratch model, including one outside its categories |
+| `samples/images/` | Six AI-generated images, not photographs |
+| `samples/text2img_prompts.txt` | Sample prompts for Stable Diffusion text to image |
+| `samples/img2img_prompts.txt` | Sample prompts for image to image |
+| `samples/from_scratch_prompts.txt` | Sample prompts for the from-scratch model, including one outside its categories |
 
-> 🤖 AI-GENERATED: The images in `test/images/` and `assets/passion_flower_base_vs_finetuned.png` were created with Stable Diffusion 1.5 and the LoRA fine-tuned in this project, and `assets/from_scratch_jacket_shoe_bag.png` with the model trained from scratch. They do not show real plants, animals, places or products.
+> 🤖 AI-GENERATED: The images in `samples/images/` and `images/passion_flower_base_vs_finetuned.png` were created with Stable Diffusion 1.5 and the LoRA fine-tuned here, and `images/from_scratch_jacket_shoe_bag.png` with the model trained from scratch. The app screenshots `images/app_*.png` show the same kinds of AI-generated images. They do not show real plants, animals, places or products.
 
 ## 📚 Datasets
 
-| Project | Dataset | Images | Example caption or category |
+| Part | Dataset | Images | Example caption or category |
 |---|---|---|---|
 | 1, `flowers` | [pranked03/flowers-blip-captions](https://huggingface.co/datasets/pranked03/flowers-blip-captions) (Oxford 102 Flowers) | 6,552 | "a close up of a passion flower" |
 | 1, `birds` | [anjunhu/naively_captioned_CUB2002011_train](https://huggingface.co/datasets/anjunhu/naively_captioned_CUB2002011_train) (Caltech-UCSD Birds 200) | 5,994 | "A photo of a house sparrow" |
 | 2 | [Fashion-MNIST](https://github.com/zalandoresearch/fashion-mnist) by Zalando Research | 70,000 | Sneaker |
 
-Project 1 uses a random 200 images by default, plus 6 more held out of training for img2img and img2text. Project 2 uses all 60,000 training images, and the 10,000 test images to check its match score.
+Part 1 uses a random 200 images by default, plus 6 more held out of training for img2img and img2text. Part 2 uses all 60,000 training images, and the 10,000 test images to check its match score.
+
+## 📁 Files
+
+| File | What it is |
+|---|---|
+| 📓&nbsp;`diffusion_model_finetuning.ipynb` | Part 1's Colab notebook: data, training, and all three modes, with the outputs of a T4 run |
+| 🔬&nbsp;`diffusion_from_scratch/` | Part 2: its Colab notebook, and the same model code as a module for the app |
+| 📖&nbsp;`DETAILS.md` | How diffusion models, both parts and the app work |
+| 📜&nbsp;`REFERENCES.md` | Acknowledgments for the models, datasets and training script, and the papers behind the methods |
+| 🖥️&nbsp;`app.py` | A Streamlit app for both parts |
+| 📦&nbsp;`requirements.txt` | The libraries the app needs |
+| 🔒&nbsp;`.streamlit/config.toml` | Keeps the app reachable only from the computer it runs on |
+| 🧪&nbsp;`samples/` | Sample prompts and AI-generated sample images for the app |
+| 🖼️&nbsp;`images/` | The AI-generated sample results shown above, two diagrams of how the models work, the two loss curves and four app screenshots |
+
+Datasets and models are downloaded at run time. Trained weights are saved to Google Drive, not to this repository.
 
 ## ⚖️ License
 
-MIT: see [LICENSE](LICENSE). The code in this repository is MIT licensed; the models and datasets are downloaded at runtime and keep their own terms: [Stable Diffusion 1.5](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5) (CreativeML OpenRAIL-M), [BLIP](https://huggingface.co/Salesforce/blip-image-captioning-base) (BSD-3-Clause), [CLIP](https://huggingface.co/openai/clip-vit-base-patch32) (released by OpenAI under MIT, and described in its model card as a research model), [Fashion-MNIST](https://github.com/zalandoresearch/fashion-mnist) (MIT), and the original terms of the Oxford 102 Flowers and Caltech-UCSD Birds image collections, which are published for research use. These photos are not stored in this repository: the notebook's saved outputs leave out the figures that display them.
+MIT: see [LICENSE](LICENSE).
+
+Datasets, models and libraries by other authors are acknowledged in [REFERENCES.md](REFERENCES.md).
 
 ## 🔗 Related projects
 
-- [📖🖋️ C-Caption Transformer](https://github.com/laurelthejas/c-caption-transformer): a decoder-only transformer built and trained from scratch that writes short C programs from English captions, with a plan and an explanation.
-- [🧩 Autoencoders: Feature Extraction, Colorization and Enhancement](https://github.com/laurelthejas/autoencoders-recognize-colorize-enhance): three image autoencoders trained from scratch on CIFAR-10, which recognize objects and find similar images, add color to grayscale images, and remove noise and blur.
-- [🧭 Travel Guide Assistant: RAG vs GraphRAG vs Agentic RAG](https://github.com/laurelthejas/travel-guide-assistant): answers questions about 10 city travel guides in three different ways, side by side, running locally on a laptop CPU.
-- [🎙️ State Space Models for Speech: Keyword Spotting and Speech to Text](https://github.com/laurelthejas/state-space-models-speech-recognition): S4D and Mamba-2-style state space models built and trained from scratch: a keyword spotter for 35 spoken commands, and an open-vocabulary speech recognizer that transcribes English letter by letter, with a character-level language model that corrects its spelling.
+- [📖🖋️ C-Caption Transformer](https://github.com/laurelthejas/c-caption-transformer): a decoder-only transformer built and trained from scratch that writes short C programs from English captions with a plan and an explanation, explains code, answers questions about C and fixes code that does not build.
+- [🧩 Autoencoders: Feature Extraction, Colorization, Enhancement and Background Removal](https://github.com/laurelthejas/autoencoders-recognize-colorize-enhance-segment): four image autoencoders trained from scratch: three on CIFAR-10, which recognize objects and find similar images, add color to grayscale images, and remove noise and blur, and a fourth that removes the background from images.
+- [🧭 Travel Guide Assistant: RAG vs GraphRAG vs Agentic RAG](https://github.com/laurelthejas/travel-guide-assistant): answers questions about 10 city travel guides with RAG, GraphRAG and Agentic RAG side by side, and offers them through an MCP server and a browser agent, all running locally on a laptop CPU.
+- [🎙️ State Space Models for Speech Recognition](https://github.com/laurelthejas/state-space-models-speech-recognition): S4D and Mamba-2-style state space models built and trained from scratch: a keyword spotter for spoken commands, and an open-vocabulary speech recognizer that writes English in pieces of words, with a word list and a language model that keep real words and likely sentences.

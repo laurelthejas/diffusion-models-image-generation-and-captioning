@@ -136,7 +136,9 @@ class ScratchModel:
 
     @torch.no_grad()
     def encode(self, texts):
-        tokens = self.tokenizer(list(texts), padding=True, return_tensors="pt").to(self.device)
+        # CLIP reads at most 77 tokens, so a longer prompt is cut there instead of stopping with an error.
+        tokens = self.tokenizer(list(texts), padding=True, truncation=True, max_length=77,
+                                return_tensors="pt").to(self.device)
         return F.normalize(self.text_encoder(**tokens).text_embeds.float(), dim=-1)
 
     def closest_category(self, prompt):
